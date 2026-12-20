@@ -290,7 +290,7 @@ _UNKNOWN_OPTION = -1
 
 def _bwrap_command_index(args: list[str], start: int = 0) -> int:
     """`_wrapper_command_index` for bwrap, whose options are exact long names."""
-    i = start
+    i = max(0, min(start, len(args)))
     while i < len(args):
         arg = args[i]
         if arg == "--":
@@ -306,14 +306,15 @@ def _bwrap_command_index(args: list[str], start: int = 0) -> int:
 def _wrapper_command_index(name: str, args: list[str], start: int = 0) -> int | None:
     """Return the index into `args` of the first word after wrapper options.
 
-    Scanning begins at `start`. None means the options stop the wrapper from
-    running a command; `_UNKNOWN_OPTION` means the command cannot be located.
+    Scanning begins at `start`, clamped to the word-list bounds. None means the
+    options stop the wrapper from running a command; `_UNKNOWN_OPTION` means the
+    command cannot be located.
     """
     if name == "bwrap":
         return _bwrap_command_index(args, start)
     value_options = _WRAPPER_VALUE_OPTIONS[name]
     no_run = _WRAPPER_NO_RUN_FLAGS.get(name, set())
-    i = start
+    i = max(0, min(start, len(args)))
     while i < len(args):
         arg = args[i]
         if arg == "--":

@@ -192,6 +192,8 @@ def test_ambiguous_expanded_operands_cannot_multiply_the_readings() -> None:
         ("sudo", ["sudo", "A=1", "B=1", "-u", "root", "C=1", "env"], 3, 5),
         ("sudo", ["sudo", "A=1", "--", "env"], 2, 3),
         ("bwrap", ["bwrap", "--bind", "src", "dst", "--", "env"], 1, 5),
+        ("sudo", ["sudo", "env"], -1, 0),
+        ("bwrap", ["bwrap", "--unshare-all", "env"], 99, 3),
         ("sudo", ["sudo", "-l", "env"], 1, None),
         ("sudo", ["sudo", "--bogus", "env"], 1, _UNKNOWN_OPTION),
     ],
