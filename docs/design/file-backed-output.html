@@ -42,7 +42,8 @@
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8f2a1f02" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/sphinx-book-theme.css?v=4418a689" />
     <link rel="stylesheet" type="text/css" href="../_static/asciinema-player_3.12.1.css" />
-    <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=88ff1094" />
+    <link rel="stylesheet" type="text/css" href="../_static/tokens.css?v=c7a7eccf" />
+    <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=4d08ded9" />
   
   <!-- So that users can add custom icons -->
   <!-- Pre-loaded scripts that we'll load fully later -->
@@ -56,8 +57,9 @@
     <script src="../_static/scripts/sphinx-book-theme.js?v=fab101a9"></script>
     <script>DOCUMENTATION_OPTIONS.pagename = 'design/file-backed-output';</script>
     <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <script data-cf-beacon="{&quot;token&quot;: &quot;eda0bf4f83cc4d48817a028cdede9a51&quot;}" defer="defer" src="https://static.cloudflareinsights.com/beacon.min.js"></script>
     <link rel="canonical" href="https://gptme.org/docs/design/file-backed-output.html" />
-    <link rel="icon" href="../_static/logo.png"/>
+    <link rel="icon" href="../_static/icon.svg"/>
     <link rel="index" title="Index" href="../genindex.html" />
     <link rel="search" title="Search" href="../search.html" />
     <link rel="next" title="Process-per-Conversation Server Workers and Cross-Process Wake Delivery" href="conversation-workers.html" />
@@ -143,11 +145,27 @@
       
     
     
-    <img src="../_static/logo.png" class="logo__image only-light" alt="gptme - Home"/>
-    <img src="../_static/logo.png" class="logo__image only-dark pst-js-only" alt="gptme - Home"/>
+    <img src="../_static/icon.svg" class="logo__image only-light" alt=""/>
+    <img src="../_static/icon.svg" class="logo__image only-dark pst-js-only" alt=""/>
   
+  
+    <p class="title logo__title">gptme</p>
   
 </a></div>
+        <div class="sidebar-primary-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://gptme.org/" title="gptme.org" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-solid fa-house fa-lg" aria-hidden="true"></i><span class="visually-hidden">gptme.org</span></a>
+        </li>
+</ul></div>
         <div class="sidebar-primary-item">
 
 <button class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
@@ -218,6 +236,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../tools/feedback.html">Feedback</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tools/tmux.html">Tmux</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tools/subagent.html">Subagent</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tools/jobs.html">Jobs</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tools/complete.html">Complete</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tools/restart.html">Restart</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tools/vent.html">Vent</a></li>
@@ -285,6 +304,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../plugins.html">Plugin System</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../custom_tool.html">Custom Tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../hooks.html">Hooks</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../guards.html">Command Guards</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../mcp.html">MCP</a></li>
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Developer Guide</span></p>
@@ -741,7 +761,7 @@ original process bytes. No generic guarantee applies across these rows.</p>
 <td><p>Subprocess capture buffers before native parsing. Native run view extracts/clips failure sections; PR thread bodies also clipped; oversized passthrough stdout, and a failed call’s truncated streams, spill to the conversation’s <code class="docutils literal notranslate"><span class="pre">tool-outputs/gh/</span></code> (best-effort, no logdir means no spill). Passthrough stdout/stderr passes the shell’s credential-redaction policy (<code class="docutils literal notranslate"><span class="pre">GPTME_SHELL_REDACT_SECRETS</span></code>) before both the inline preview and the saved file</p></td>
 <td><p>No archival guarantee. Redaction is the shell’s heuristic, not a general secret scanner. Re-fetch requires credentials/network and may return changed state; successful passthrough stderr is not yielded.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tools/mcp_adapter.py:create_mcp_execute_function</span></code>, resource/prompt helpers</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tools/mcp_adapter.py:create_mcp_execute_function</span></code> (bounding in <code class="docutils literal notranslate"><span class="pre">tools/_mcp_results.py</span></code>), resource/prompt helpers</p></td>
 <td><p>Loaded tool conversion joins every content item with newlines (text verbatim, other content as placeholders), as resources do. The joined result is bounded at <code class="docutils literal notranslate"><span class="pre">GPTME_MCP_MAX_OUTPUT_CHARS</span></code> (default 100k characters) to head and tail</p></td>
 <td><p>Full joined text spills to <code class="docutils literal notranslate"><span class="pre">tool-outputs/</span></code> only when a conversation logdir exists; the bound applies either way. Transport limits are external. First text can enter debug logging. Advisory MCP roots are not sandboxing.</p></td>
 </tr>

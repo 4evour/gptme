@@ -83,6 +83,7 @@ Where to start
    plugins
    custom_tool
    hooks
+   guards
    mcp
 
 .. toctree::
@@ -3763,6 +3764,8 @@ This file currently supports a few options:
       paths = ["./plugins", "~/.config/gptme/plugins"]
       enabled = ["my_project_plugin"]
 
+  Omit ``enabled`` to load all discovered plugins. ``enabled = []`` loads none. See :doc:`plugins`.
+
 - ``agent``, a dictionary for agent-specific settings. This is primarily used by autonomous agents like gptme-bob. Example:
 
   .. code-block:: toml
@@ -3988,6 +3991,31 @@ fractions in ``(0, 1]`` (for example, ``0.5,0.8``). Warnings are recorded in the
 conversation log and suppressed across resume for the same start/deadline pair.
 A new runner budget starts a new warning schedule. Missing or invalid settings
 retain the default elapsed-time notices.
+
+.. rubric:: Persistence Budget
+
+``--persist DURATION`` (or ``GPTME_PERSIST=2h``) gives a non-interactive run a
+time budget, for example ``90m``, ``2h`` or ``1h30m``. While budget remains, a
+``complete`` call is answered with a pushback that states the remaining time and
+asks the agent to re-check its work against the original request, instead of
+ending the session. It is a harness policy, so it works with every provider and
+is separate from reasoning effort.
+
+Pushback stops, and ``complete`` is accepted, when the budget is spent, when the
+agent calls ``complete`` again without running any other tool in between (it
+checked and nothing is left), or after ``GPTME_PERSIST_MAX_PUSHBACKS`` earlier
+attempts (default 5). The budget runs from the last human message, so a new
+message renews it. It does not set the deadline reminders described above,
+because those count from process start and the persistence budget counts from
+the last human message; a runner that wants both sets ``GPTME_SESSION_DEADLINE``
+itself. The budget is not enforced as a hard limit: a run that never calls
+``complete`` is unaffected. Interactive sessions (including ``-y`` and server/web
+conversations) and subagents (thread or subprocess mode) are never pushed back,
+even when they inherit the variable, so a human or a delegated task can finish. Pushback
+needs the session log to record its attempts; when none is available it is
+skipped. An unparseable ``GPTME_PERSIST`` (for example ``soon``) is ignored with
+a warning so it cannot break unrelated commands; ``--persist`` on the command
+line still rejects a bad duration.
 
 .. rubric:: CLI Options via Environment Variables
 
@@ -6169,6 +6197,7 @@ Each tool has its own reference page, listed here by category.
 
 - :doc:`tools/tmux` - Manage long-running processes in terminal sessions
 - :doc:`tools/subagent` - Delegate subtasks to specialized agent instances
+- :doc:`tools/jobs` - Control background jobs started by the shell tool with typed calls
 - :doc:`tools/complete` - Signal that the autonomous session is finished
 - :doc:`tools/restart` - Restart the gptme process after configuration changes
 - :doc:`tools/vent` - Emit in-the-moment friction signals to a durable ledger
@@ -6216,6 +6245,7 @@ Each tool has its own reference page, listed here by category.
    tools/feedback
    tools/tmux
    tools/subagent
+   tools/jobs
    tools/complete
    tools/restart
    tools/vent
@@ -6732,14 +6762,14 @@ running a build/test command. For a disposable worktree, a harmless check is:
 
 Do not set a path variable in one foreground call and assume it exists in a
 later explicit background call. Files remain shared; shell process state does
-not. Managed jobs report their completion automatically. Inspect them with
-``output N``, ``wait N [timeout]``, ``job-kill N`` or ``jobs`` as a complete
-shell-tool call, not as a Bash pipeline or part of a script. ``N`` is a managed
-job ID, not a PID or a Bash job number: Bash ``kill N`` can signal an unrelated
-process (including gptme in a PID namespace), and ``kill %N`` refers to Bash's
-own job table. Use ``job-kill N`` on its own to stop a managed job. The old
-standalone ``kill N`` control remains supported for known managed jobs, but is
-no longer advertised because adding shell syntax changes its meaning.
+not. Managed jobs report their completion automatically. Control them with the
+:doc:`jobs <jobs>` tool (``job_output``, ``job_wait``, ``job_stop``,
+``jobs_list``): typed calls with nothing to parse. The shell runs everything as
+Bash, so ``kill``, ``jobs``, ``wait`` and ``output`` are Bash's own, where ``N``
+is a PID. A bare legacy control such as ``kill 2`` that names a managed job is
+answered once with a pointer to the jobs tool before it runs as Bash. A Bash
+``kill``, ``pkill`` or ``killall`` that statically targets gptme itself, one of
+its ancestors, or PID 1 is refused.
 
 Command Confirmation
 --------------------
@@ -7494,6 +7524,16 @@ and gate further spawning when a budget limit is reached.
 
 :audience: power-user
 
+Jobs
+====
+
+.. automodule:: gptme.tools.jobs
+    :members:
+    :noindex:
+
+
+:audience: power-user
+
 Complete
 ========
 
@@ -7561,8 +7601,16 @@ polling with ``sleep N; check`` — for example, to wait for CI without blocking
     until gh pr checks 42 --repo gptme/gptme --every 60s --timeout 30m
 
 Sources include ``run``, ``until``, ``stream``, ``timer`` and ``tmux``, with
-``list``, ``cancel`` and ``wait`` to manage them. The tool is opt-in
-(``disabled_by_default``); enable it with ``-t +watch``.
+``list``, ``cancel`` and ``wait`` to manage them.
+
+Interactive sessions (``gptme`` and ``gptme-tui``) load it by default when
+``shell`` is loaded; disable it with ``-t -watch``. Non-interactive runs, new
+server conversations and explicit tool lists only get it when asked for
+(``-t +watch``). A conversation saved with a tool list keeps that list on
+resume. When a ``+tool`` or ``-tool`` selection adds ``watch`` implicitly, the
+saved configuration records that provenance: non-interactive resumes omit it
+without changing the saved interactive tool list. Explicit ``watch`` selections
+(including older saved lists without provenance) are preserved on resume.
 
 .. automodule:: gptme.tools.watch
     :members:
@@ -8921,6 +8969,29 @@ accept absolute paths by default, and so does the Python tool under those
 backends. The write tools and Python can forge the record; ``read`` can expose
 the nonce. The ``docker`` and ``wasmtime`` backends confine only Python and
 leave shell commands on the host.
+
+Automatic approvals in the server
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The server runs some tool calls without asking.
+``GPTME_TOOL_AUTO_APPROVE`` selects which:
+
+- ``read-only`` (default): ``read`` of files in the workspace, other tools
+  declared read-only, and allowlisted shell commands such as ``ls``, ``cat`` and
+  ``grep`` that name only paths in the workspace.
+- ``workspace-write``: also ``save``, ``append`` and ``patch`` of files in the
+  workspace, except hidden files, ``gptme.toml`` and agent instruction files.
+  Written files can be run later by hooks such as pre-commit without a prompt.
+- ``off``: ask about every call.
+
+Set it in the server's environment, or as ``TOOL_AUTO_APPROVE`` under ``[env]``
+in the user config. Project and conversation config cannot change it. Nothing is
+auto-approved when the workspace contains the home directory.
+
+Commands that run code (``pytest``, ``npm run build``) always ask, as does any
+call the guardrails (see ``gptme/hooks/guardrails.py``) would block. This reduces prompts and is
+not a sandbox: a recursive search such as ``grep -r`` can still print secrets
+stored in workspace files.
 
 What actually keeps you safe
 ----------------------------
@@ -12281,7 +12352,7 @@ Control lesson behavior with these variables:
     # Keeps a long first prompt from spending the whole session budget
     export GPTME_LESSONS_MAX_PER_TURN=8
 
-    # Use hybrid keyword + semantic matching (default: false)
+    # Also match on lesson titles and descriptions, scored with BM25 (default: false)
     export GPTME_LESSONS_USE_HYBRID=true
 
     # Also match keyworded memory entries (default: true); see :doc:`memory`
@@ -13730,7 +13801,16 @@ directory makes ``save`` fail rather than falling back.
 ``gptme-util memory recall`` (and the Claude Code hook) search every
 layered root, so other harnesses see the entry on their next recall.
 gptme's session-start workspace prompt also loads the indexes of every
-existing root, within a shared 64 KB budget. Claude Code's native
+existing root, within a shared 64 KB budget. Set
+``GPTME_MEMORY_PROMPT_BUDGET`` (bytes) to lower that cap for short, narrow
+sessions, or to ``0`` to skip the always-on view entirely; the value can only
+lower the cap, and roots, ``save`` and recall are unaffected. Policy-managed
+roots keep their required selection atomic: if that view exceeds the remaining
+session budget, the root is skipped with a warning rather than partially loaded.
+Later roots can still use the remaining budget. To load a smaller managed view,
+revise its selection in ``.memory-index.json``; the session cap never rewrites
+that policy or its index. Unmanaged indexes may be truncated to fit.
+Claude Code's native
 ``MEMORY.md`` auto-load reads only the Claude Code root, so pass
 ``--scope cc`` when the memory must appear in Claude Code without running
 recall.
@@ -14272,8 +14352,24 @@ Plugins can be configured at two levels:
        "./plugins",  # Project-local plugins
    ]
 
-   # Optional: only enable specific plugins (empty = all discovered)
+   # Optional: only enable specific plugins
+   # (omit to load all discovered plugins, [] to load none)
    enabled = ["my_plugin", "another_plugin"]
+
+.. note::
+
+   Leave ``enabled`` out to load **all** discovered plugins. ``enabled = []``
+   loads **none**. ``paths = []`` does not turn plugins off: plugins from
+   installed packages are still loaded.
+
+   The user and project lists are combined, so a trusted project that lists
+   plugins can load them even if your user config has ``enabled = []``.
+
+   Up to gptme 0.39, ``enabled = []`` meant all plugins, and gptme wrote
+   ``paths = []`` and ``enabled = []`` into new ``config.toml`` files
+   (``gptme-agent create`` did the same in ``gptme.toml``). If a config has those
+   lines, remove ``enabled`` to keep loading all plugins.
+   gptme logs a warning while both lines are present.
 
 Project-level plugin paths are relative to the workspace root.
 
@@ -15712,8 +15808,12 @@ scope-escape, write-storm and novel-host blocks reach every tool, including
 ``browser`` and ``gh``. Its denials carry the ``[policy-block]`` marker, and the
 block budget counts them through the ``Tool execution denied:`` wrapper.
 
+.. _guardrails-hook:
+
 Built-in Credential-Output Policy
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The same hooks also run the :doc:`command guards <guards>` (tmux server, gh quoting) on shell text.
 
 The built-in ``guardrails`` hooks (priority 200) also recognize obvious
 credential-output shell commands. Like its existing destructive-command and
@@ -16138,6 +16238,103 @@ See Also
 - :doc:`tools` - Tool system documentation
 - :doc:`config` - Configuration options
 - `Issue #156 <https://github.com/gptme/gptme/issues/156>`_ - Original feature request
+
+
+:audience: developer
+
+Command Guards
+==============
+
+``gptme.guards`` judges a shell command before it runs, for gptme and for other
+agent harnesses. The rules catch common mistakes. They are **not a sandbox**:
+tmux or gh hidden behind ``bash -c``, ``eval`` or an alias is out of scope.
+
+Rules
+-----
+
+.. list-table::
+   :header-rows: 1
+   :widths: 28 72
+
+   * - Rule id
+     - Denies
+   * - ``tmux-kill-server``
+     - ``tmux kill-server`` without ``-L``/``-S`` (or with one that still reaches
+       your server), and ``pkill``/``killall`` of tmux. ``TMUX_TMPDIR`` does not
+       help, because ``$TMUX`` takes precedence over it.
+   * - ``gh-body-quoting``
+     - ``gh`` commands whose text the shell would expand, and ``gh`` commands
+       using redirections, substitutions or wrappers. Use single quotes or
+       ``--body-file``.
+
+Inside gptme
+------------
+
+These rules are part of the :ref:`guardrail hook <guardrails-hook>`, so
+``GPTME_GUARDRAILS`` selects ``shadow`` (default, log only), ``enforce`` or
+``off``. gptme also applies its destructive-command, secret-path and
+credential-output rules. Those are **not yet** part of ``gptme.guards``, so
+other harnesses do not get them.
+
+Other harnesses
+---------------
+
+``gptme-util guard check --format claude|codex|agy`` reads the harness's
+PreToolUse JSON on stdin and answers in its format. It always enforces: wiring
+it up is the opt-in.
+
+Claude Code (``~/.claude/settings.json``):
+
+.. code-block:: json
+
+   {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+     {"type": "command", "command": "gptme-util guard check --format claude"}
+   ]}]}}
+
+Codex (``~/.codex/hooks.json``; approve the hook with ``/hooks`` before it runs):
+
+.. code-block:: json
+
+   {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+     {"type": "command", "command": "gptme-util guard check --format codex"}
+   ]}]}}
+
+Codex does not support asking for approval from a hook, so ``ask`` decisions are
+sent as ``deny``.
+
+Antigravity (``~/.gemini/config/hooks.json`` or ``.agents/hooks.json``):
+
+.. code-block:: json
+
+   {"command-guard": {"PreToolUse": [{"matcher": "run_command", "hooks": [
+     {"type": "command", "command": "gptme-util guard check --format agy"}
+   ]}]}}
+
+Use an absolute path to ``gptme-util`` if the harness does not share your
+``PATH``. A hook that cannot start does not block anything.
+
+Adding rules
+------------
+
+Agent-specific policy belongs in your own package. Register a rule through the
+``gptme.guards`` entry-point group:
+
+.. code-block:: toml
+
+   [project.entry-points."gptme.guards"]
+   no-force-push = "my_agent.guards:no_force_push"
+
+.. code-block:: python
+
+   from gptme.guards import Decision
+
+   def no_force_push(command, cwd, env):
+       if "push --force" in command:
+           return Decision("deny", "Use --force-with-lease.", "no-force-push")
+       return None
+
+A rule that raises denies the command. A plugin that fails to load is logged and
+skipped. Keep rules import-light: they run on every shell command.
 
 
 :audience: power-user
@@ -20868,7 +21065,7 @@ original process bytes. No generic guarantee applies across these rows.
 | Background termination | Reader drains for about one second after direct-child exit, flushes decoder, then notifies; process-group cleanup handles descendants | Reader-finished does not prove pipe EOF or unlimited descendant capture. Registry/cursors are in memory; jobs do not survive restart. |
 | `tools/python.py:TeeIO`, `_redact_cell_output`, `_cap_output`; `python_kernel.py:KernelBackend.execute` | In-process/kernel stream capture keeps bounded heads (10 MiB per stream); ordinary result/error text materializes before capping. Capped stdout/stderr/result strings pass the shell's credential-redaction policy (`GPTME_SHELL_REDACT_SECRETS`) before the inline preview and post-materialization spill. Kernel/direct-call error text is redacted at its insertion point. `TeeIO` streaming spills buffer complete LF-delimited lines before redaction, so credentials split across writes remain recognizable. With redaction enabled, a line exceeding the 1 Mi-character sanitation window is omitted in its entirety through its next LF (or EOF), with an explicit marker; the preview then says **partial output saved**. Disabling redaction retains raw streaming output without line omissions. Spill creation/write failures are best-effort and do not stop cell execution. Returned Message paths differ | Redaction is the shell's heuristic, not a general secret scanner, and it cannot unsee a value already written by a live tee. Overlong-line omission means the retained file is not always a full representation of the captured output. Capture-marker byte counts describe raw observed capture bytes, not the sanitized file's size. Streaming redaction uses the policy known at write time: a value that only later becomes a live secret-named environment value is already on disk, so the retained file can hold a value the end-of-execution preview redacts. A retained unterminated line is redacted at stream `finish`, not while it streams. Live tee can show more than transcript. Sandbox Docker communicate / Wasmtime file read can materialize output before clipping. |
 | `tools/gh.py:execute_gh`, `util/gh.py` | Subprocess capture buffers before native parsing. Native run view extracts/clips failure sections; PR thread bodies also clipped; oversized passthrough stdout, and a failed call's truncated streams, spill to the conversation's `tool-outputs/gh/` (best-effort, no logdir means no spill). Passthrough stdout/stderr passes the shell's credential-redaction policy (`GPTME_SHELL_REDACT_SECRETS`) before both the inline preview and the saved file | No archival guarantee. Redaction is the shell's heuristic, not a general secret scanner. Re-fetch requires credentials/network and may return changed state; successful passthrough stderr is not yielded. |
-| `tools/mcp_adapter.py:create_mcp_execute_function`, resource/prompt helpers | Loaded tool conversion joins every content item with newlines (text verbatim, other content as placeholders), as resources do. The joined result is bounded at `GPTME_MCP_MAX_OUTPUT_CHARS` (default 100k characters) to head and tail | Full joined text spills to `tool-outputs/` only when a conversation logdir exists; the bound applies either way. Transport limits are external. First text can enter debug logging. Advisory MCP roots are not sandboxing. |
+| `tools/mcp_adapter.py:create_mcp_execute_function` (bounding in `tools/_mcp_results.py`), resource/prompt helpers | Loaded tool conversion joins every content item with newlines (text verbatim, other content as placeholders), as resources do. The joined result is bounded at `GPTME_MCP_MAX_OUTPUT_CHARS` (default 100k characters) to head and tail | Full joined text spills to `tool-outputs/` only when a conversation logdir exists; the bound applies either way. Transport limits are external. First text can enter debug logging. Advisory MCP roots are not sandboxing. |
 | `tools/browser.py`, `_browser_playwright.py`, `_browser_lynx.py` | HTML/Markdown/ARIA and subprocess results materialize; console logs accumulate; PDF download materializes, default first 10 pages is not a byte bound. Since #5034, public string results are bounded at `GPTME_BROWSER_MAX_OUTPUT_CHARS` (default 100k) to head and tail on every call path, and spill to `tool-outputs/browser/` when a logdir exists | Post-materialization spill, not streaming; page content still materializes first. External content, not redacted. Screenshots/auth-state files are separate resources. |
 | `tools/read.py:_read_one`, `_read_text_bounded`, `_read_line_range` | Whole-file text limited to 1 MiB; ranges have rendered-byte bounds/continuation. Conditional relevance pruning saves selected pre-prune text | Saved selection is not necessarily the whole input. Original file may change later. `GPTME_READ_ROOT` confines resolved paths; default absolute-path access is broader. |
 | `tools/tmux.py:_capture_pane`, `_truncate_output` | Captures scrollback into RAM, then 50 head / 150 tail lines and a 40k-character bound on retained pane content (the truncation marker is extra). Every pane-reading command (new-session, send-keys, inspect-pane, wait) spills the full capture to the conversation's `tool-outputs/tmux/` when a logdir exists | Saved file is the scrollback tmux still held: history beyond `history-limit` was never captured, and the marker says "captured scrollback", not full output. No logdir means no spill (no user-cache fallback). Pane text passes the shell's credential-redaction policy (`GPTME_SHELL_REDACT_SECRETS`) before both the inline preview and the saved file. Capture joins terminal soft wraps but preserves real newlines; multiline credentials and arbitrary terminal formatting are not guaranteed to be recognized. This is the shell's heuristic, not a general secret scanner. |
@@ -22541,7 +22738,7 @@ Code size
 ---------
 
 
-Profile: **monorepo** · 349,993 source lines · 522,560 test lines · generated 2026-12-19T15:24:49+00:00
+Profile: **monorepo** · 356,843 source lines · 529,906 test lines · generated 2026-12-20T03:50:06+00:00
 
 Counts exclude prose and configuration files.
 
@@ -22551,24 +22748,24 @@ Counts exclude prose and configuration files.
 |---:|---|---|---:|
 | 6,143 | `gptme/server/api_v2.py` | Server | 59 |
 | 5,925 | `gptme/tui/app.py` | Core | 68 |
-| 4,429 | `gptme/tools/shell.py` | Tools | 40 |
-| 4,020 | `gptme/server/session_step.py` | Server | 73 |
+| 4,415 | `gptme/tools/shell.py` | Tools | 41 |
+| 4,075 | `gptme/server/session_step.py` | Server | 74 |
 | 3,729 | `gptme/logmanager/manager.py` | Core | 60 |
-| 3,679 | `gptme/llm/llm_openai.py` | LLM | 50 |
-| 3,315 | `webui/src/utils/api.ts` | Web UI | 31 |
-| 3,133 | `gptme/tools/subagent/api.py` | Tools | 38 |
+| 3,696 | `gptme/llm/llm_openai.py` | LLM | 51 |
+| 3,331 | `webui/src/utils/api.ts` | Web UI | 32 |
+| 3,074 | `gptme/tools/subagent/api.py` | Tools | 39 |
 | 2,967 | `gptme/tools/computer.py` | Tools | 4 |
-| 2,781 | `gptme/cli/doctor.py` | Core | 18 |
+| 2,793 | `gptme/cli/doctor.py` | Core | 18 |
+| 2,651 | `gptme/tools/shell_background.py` | Tools | 25 |
 | 2,638 | `gptme/acp/agent.py` | Core | 20 |
-| 2,606 | `gptme/tools/shell_background.py` | Tools | 24 |
 | 2,385 | `gptme/tools/subagent/execution.py` | Tools | 35 |
 | 2,311 | `gptme/llm/llm_anthropic.py` | LLM | 36 |
-| 2,305 | `gptme/cli/util.py` | Core | 22 |
+| 2,307 | `gptme/cli/util.py` | Core | 23 |
 
 # Over threshold
 
-- **≥ 1,500 lines** (44): `gptme/server/api_v2.py` (6,143), `gptme/tui/app.py` (5,925), `gptme/tools/shell.py` (4,429), `gptme/server/session_step.py` (4,020), `gptme/logmanager/manager.py` (3,729), `gptme/llm/llm_openai.py` (3,679), `webui/src/utils/api.ts` (3,315), `gptme/tools/subagent/api.py` (3,133), `gptme/tools/computer.py` (2,967), `gptme/cli/doctor.py` (2,781), `gptme/acp/agent.py` (2,638), `gptme/tools/shell_background.py` (2,606), `gptme/tools/subagent/execution.py` (2,385), `gptme/llm/llm_anthropic.py` (2,311), `gptme/cli/util.py` (2,305), `gptme/cli/cmd_computer.py` (2,192), `gptme/cli/main.py` (1,999), `gptme/tools/mcp_adapter.py` (1,999), `webui/src/hooks/useConversation.ts` (1,999), `gptme/chat.py` (1,998), `webui/src/components/ChatInput.tsx` (1,998), `gptme/codeblock.py` (1,997), `gptme/hooks/_credential_output.py` (1,997), `gptme/server/api_v2_sessions.py` (1,996), `webui/src/utils/smd.js` (1,979), `gptme/config/user.py` (1,976), `gptme/mcp/imports.py` (1,965), `gptme/util/gh.py` (1,905), `gptme/tools/base.py` (1,891), `gptme/tools/autocompact/resume.py` (1,860), `gptme/server/openapi_docs.py` (1,681), `tauri/src-tauri/src/lib.rs` (1,671), `gptme/hooks/workspace_agents.py` (1,643), `gptme/mcp/client.py` (1,630), `gptme/tools/browser.py` (1,606), `gptme/tools/_browser_playwright.py` (1,584), `gptme/tools/python.py` (1,558), `gptme/tools/subagent/batch.py` (1,552), `gptme/llm/__init__.py` (1,539), `gptme/util/context.py` (1,538), `webui/src/components/ConversationContent.tsx` (1,537), `gptme/eval/leaderboard.py` (1,531), `gptme/util/review.py` (1,514), `gptme/tools/gh.py` (1,504)
-- **≥ 3,000 lines** (8): `gptme/server/api_v2.py` (6,143), `gptme/tui/app.py` (5,925), `gptme/tools/shell.py` (4,429), `gptme/server/session_step.py` (4,020), `gptme/logmanager/manager.py` (3,729), `gptme/llm/llm_openai.py` (3,679), `webui/src/utils/api.ts` (3,315), `gptme/tools/subagent/api.py` (3,133)
+- **≥ 1,500 lines** (45): `gptme/server/api_v2.py` (6,143), `gptme/tui/app.py` (5,925), `gptme/tools/shell.py` (4,415), `gptme/server/session_step.py` (4,075), `gptme/logmanager/manager.py` (3,729), `gptme/llm/llm_openai.py` (3,696), `webui/src/utils/api.ts` (3,331), `gptme/tools/subagent/api.py` (3,074), `gptme/tools/computer.py` (2,967), `gptme/cli/doctor.py` (2,793), `gptme/tools/shell_background.py` (2,651), `gptme/acp/agent.py` (2,638), `gptme/tools/subagent/execution.py` (2,385), `gptme/llm/llm_anthropic.py` (2,311), `gptme/cli/util.py` (2,307), `gptme/cli/cmd_computer.py` (2,192), `gptme/server/api_v2_sessions.py` (1,999), `webui/src/hooks/useConversation.ts` (1,999), `gptme/chat.py` (1,998), `gptme/mcp/imports.py` (1,998), `webui/src/components/ChatInput.tsx` (1,998), `gptme/codeblock.py` (1,997), `gptme/cli/main.py` (1,995), `gptme/hooks/_credential_output.py` (1,980), `webui/src/utils/smd.js` (1,979), `gptme/config/user.py` (1,977), `gptme/tools/mcp_adapter.py` (1,941), `gptme/util/gh.py` (1,907), `gptme/tools/base.py` (1,891), `gptme/tools/autocompact/resume.py` (1,860), `gptme/server/openapi_docs.py` (1,681), `tauri/src-tauri/src/lib.rs` (1,671), `gptme/hooks/workspace_agents.py` (1,643), `gptme/mcp/client.py` (1,636), `gptme/tools/browser.py` (1,606), `gptme/tools/_browser_playwright.py` (1,584), `gptme/tools/python.py` (1,558), `gptme/tools/subagent/batch.py` (1,552), `gptme/util/context.py` (1,543), `gptme/llm/__init__.py` (1,539), `webui/src/components/ConversationContent.tsx` (1,537), `gptme/eval/leaderboard.py` (1,531), `gptme/util/review.py` (1,514), `gptme/tools/__init__.py` (1,508), `gptme/tools/gh.py` (1,504)
+- **≥ 3,000 lines** (8): `gptme/server/api_v2.py` (6,143), `gptme/tui/app.py` (5,925), `gptme/tools/shell.py` (4,415), `gptme/server/session_step.py` (4,075), `gptme/logmanager/manager.py` (3,729), `gptme/llm/llm_openai.py` (3,696), `webui/src/utils/api.ts` (3,331), `gptme/tools/subagent/api.py` (3,074)
 
 # Hotspots (size × churn)
 
@@ -22576,36 +22773,36 @@ Counts exclude prose and configuration files.
 |---:|---:|---:|---|
 | 49217 | 5,925 | 68 | `gptme/tui/app.py` |
 | 47583 | 6,143 | 59 | `gptme/server/api_v2.py` |
-| 34581 | 4,020 | 73 | `gptme/server/session_step.py` |
+| 35291 | 4,075 | 74 | `gptme/server/session_step.py` |
 | 29124 | 3,729 | 60 | `gptme/logmanager/manager.py` |
-| 28359 | 4,429 | 40 | `gptme/tools/shell.py` |
-| 26273 | 3,679 | 50 | `gptme/llm/llm_openai.py` |
-| 19566 | 3,133 | 38 | `gptme/tools/subagent/api.py` |
-| 18752 | 3,315 | 31 | `webui/src/utils/api.ts` |
+| 28612 | 4,415 | 41 | `gptme/tools/shell.py` |
+| 26652 | 3,696 | 51 | `gptme/llm/llm_openai.py` |
+| 19442 | 3,074 | 39 | `gptme/tools/subagent/api.py` |
+| 19135 | 3,331 | 32 | `webui/src/utils/api.ts` |
 | 14310 | 2,385 | 35 | `gptme/tools/subagent/execution.py` |
+| 14135 | 1,999 | 49 | `gptme/server/api_v2_sessions.py` |
 | 14057 | 2,311 | 36 | `gptme/llm/llm_anthropic.py` |
-| 13972 | 1,996 | 48 | `gptme/server/api_v2_sessions.py` |
-| 13030 | 2,606 | 24 | `gptme/tools/shell_background.py` |
+| 13518 | 2,651 | 25 | `gptme/tools/shell_background.py` |
 | 12636 | 1,998 | 39 | `gptme/chat.py` |
-| 12122 | 2,781 | 18 | `gptme/cli/doctor.py` |
+| 12174 | 2,793 | 18 | `gptme/cli/doctor.py` |
 | 12089 | 2,638 | 20 | `gptme/acp/agent.py` |
 
 # By group
 
 | Group | Source | Tests | Test ratio | Last commit |
 |---|---:|---:|---:|---|
-| Core | 128,194 | 11,625 | 8% | 2026-12-19 |
-| Tools | 65,469 | 0 | 0% | 2026-12-19 |
-| Web UI | 58,619 | 58,701 | 50% | 2026-12-19 |
-| Eval | 33,105 | 153 | 0% | 2026-12-14 |
-| Server | 28,512 | 0 | 0% | 2026-12-19 |
-| LLM | 17,798 | 0 | 0% | 2026-12-19 |
-| scripts | 10,968 | 0 | 0% | 2026-12-17 |
-| Desktop | 3,386 | 267 | 7% | 2026-12-19 |
-| site | 3,275 | 130 | 4% | 2026-12-17 |
-| docs | 579 | 0 | 0% | 2026-12-19 |
-| .github | 88 | 0 | 0% | 2026-12-19 |
-| Tests | 0 | 451,684 | 100% | 2026-12-19 |
+| Core | 132,245 | 11,660 | 8% | 2026-12-20 |
+| Tools | 65,885 | 0 | 0% | 2026-12-20 |
+| Web UI | 59,662 | 60,029 | 50% | 2026-12-20 |
+| Eval | 33,256 | 153 | 0% | 2026-12-19 |
+| Server | 29,034 | 0 | 0% | 2026-12-19 |
+| LLM | 17,820 | 0 | 0% | 2026-12-19 |
+| scripts | 11,298 | 0 | 0% | 2026-12-19 |
+| Desktop | 3,443 | 267 | 7% | 2026-12-19 |
+| site | 3,387 | 130 | 4% | 2026-12-19 |
+| docs | 725 | 0 | 0% | 2026-12-20 |
+| .github | 88 | 0 | 0% | 2026-12-20 |
+| Tests | 0 | 457,667 | 100% | 2026-12-20 |
 
 # Trend (weekly git samples)
 
@@ -22618,7 +22815,7 @@ Counts exclude prose and configuration files.
 | 2026-W48 | cfe82cf6ae | 306,540 | 426,801 | `gptme/tui/app.py` (5,874) |
 | 2026-W49 | dbfda63429 | 321,022 | 459,560 | `gptme/tui/app.py` (5,905) |
 | 2026-W50 | 4b1e64d9a7 | 338,676 | 499,392 | `gptme/tui/app.py` (5,925) |
-| 2026-W51 | 7e87a8ffdd | 349,993 | 522,560 | `gptme/server/api_v2.py` (6,143) |
+| 2026-W51 | 03b78f648d | 356,843 | 529,906 | `gptme/server/api_v2.py` (6,143) |
 
 
    :parser: myst_parser.parsers.docutils_

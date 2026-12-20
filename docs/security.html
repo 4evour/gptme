@@ -42,7 +42,8 @@
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
     <link rel="stylesheet" type="text/css" href="_static/styles/sphinx-book-theme.css?v=4418a689" />
     <link rel="stylesheet" type="text/css" href="_static/asciinema-player_3.12.1.css" />
-    <link rel="stylesheet" type="text/css" href="_static/custom.css?v=88ff1094" />
+    <link rel="stylesheet" type="text/css" href="_static/tokens.css?v=c7a7eccf" />
+    <link rel="stylesheet" type="text/css" href="_static/custom.css?v=4d08ded9" />
   
   <!-- So that users can add custom icons -->
   <!-- Pre-loaded scripts that we'll load fully later -->
@@ -56,8 +57,9 @@
     <script src="_static/scripts/sphinx-book-theme.js?v=fab101a9"></script>
     <script>DOCUMENTATION_OPTIONS.pagename = 'security';</script>
     <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <script data-cf-beacon="{&quot;token&quot;: &quot;eda0bf4f83cc4d48817a028cdede9a51&quot;}" defer="defer" src="https://static.cloudflareinsights.com/beacon.min.js"></script>
     <link rel="canonical" href="https://gptme.org/docs/security.html" />
-    <link rel="icon" href="_static/logo.png"/>
+    <link rel="icon" href="_static/icon.svg"/>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
     <link rel="next" title="CLI" href="cli.html" />
@@ -143,11 +145,27 @@
       
     
     
-    <img src="_static/logo.png" class="logo__image only-light" alt="gptme - Home"/>
-    <img src="_static/logo.png" class="logo__image only-dark pst-js-only" alt="gptme - Home"/>
+    <img src="_static/icon.svg" class="logo__image only-light" alt=""/>
+    <img src="_static/icon.svg" class="logo__image only-dark pst-js-only" alt=""/>
   
+  
+    <p class="title logo__title">gptme</p>
   
 </a></div>
+        <div class="sidebar-primary-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://gptme.org/" title="gptme.org" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-solid fa-house fa-lg" aria-hidden="true"></i><span class="visually-hidden">gptme.org</span></a>
+        </li>
+</ul></div>
         <div class="sidebar-primary-item">
 
 <button class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
@@ -218,6 +236,7 @@
 <li class="toctree-l2"><a class="reference internal" href="tools/feedback.html">Feedback</a></li>
 <li class="toctree-l2"><a class="reference internal" href="tools/tmux.html">Tmux</a></li>
 <li class="toctree-l2"><a class="reference internal" href="tools/subagent.html">Subagent</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tools/jobs.html">Jobs</a></li>
 <li class="toctree-l2"><a class="reference internal" href="tools/complete.html">Complete</a></li>
 <li class="toctree-l2"><a class="reference internal" href="tools/restart.html">Restart</a></li>
 <li class="toctree-l2"><a class="reference internal" href="tools/vent.html">Vent</a></li>
@@ -285,6 +304,7 @@
 <li class="toctree-l1"><a class="reference internal" href="plugins.html">Plugin System</a></li>
 <li class="toctree-l1"><a class="reference internal" href="custom_tool.html">Custom Tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="hooks.html">Hooks</a></li>
+<li class="toctree-l1"><a class="reference internal" href="guards.html">Command Guards</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mcp.html">MCP</a></li>
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Developer Guide</span></p>
@@ -600,6 +620,7 @@
                 <ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#how-much-to-approve">How much to approve</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#saved-approvals">Saved approvals</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#automatic-approvals-in-the-server">Automatic approvals in the server</a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-actually-keeps-you-safe">What actually keeps you safe</a><ul class="pst-show_toc_level nav section-nav flex-column">
@@ -706,6 +727,27 @@ accept absolute paths by default, and so does the Python tool under those
 backends. The write tools and Python can forge the record; <code class="docutils literal notranslate"><span class="pre">read</span></code> can expose
 the nonce. The <code class="docutils literal notranslate"><span class="pre">docker</span></code> and <code class="docutils literal notranslate"><span class="pre">wasmtime</span></code> backends confine only Python and
 leave shell commands on the host.</p>
+</section>
+<section id="automatic-approvals-in-the-server">
+<h3>Automatic approvals in the server<a class="headerlink" href="#automatic-approvals-in-the-server" title="Link to this heading">#</a></h3>
+<p>The server runs some tool calls without asking.
+<code class="docutils literal notranslate"><span class="pre">GPTME_TOOL_AUTO_APPROVE</span></code> selects which:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">read-only</span></code> (default): <code class="docutils literal notranslate"><span class="pre">read</span></code> of files in the workspace, other tools
+declared read-only, and allowlisted shell commands such as <code class="docutils literal notranslate"><span class="pre">ls</span></code>, <code class="docutils literal notranslate"><span class="pre">cat</span></code> and
+<code class="docutils literal notranslate"><span class="pre">grep</span></code> that name only paths in the workspace.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">workspace-write</span></code>: also <code class="docutils literal notranslate"><span class="pre">save</span></code>, <code class="docutils literal notranslate"><span class="pre">append</span></code> and <code class="docutils literal notranslate"><span class="pre">patch</span></code> of files in the
+workspace, except hidden files, <code class="docutils literal notranslate"><span class="pre">gptme.toml</span></code> and agent instruction files.
+Written files can be run later by hooks such as pre-commit without a prompt.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">off</span></code>: ask about every call.</p></li>
+</ul>
+<p>Set it in the server’s environment, or as <code class="docutils literal notranslate"><span class="pre">TOOL_AUTO_APPROVE</span></code> under <code class="docutils literal notranslate"><span class="pre">[env]</span></code>
+in the user config. Project and conversation config cannot change it. Nothing is
+auto-approved when the workspace contains the home directory.</p>
+<p>Commands that run code (<code class="docutils literal notranslate"><span class="pre">pytest</span></code>, <code class="docutils literal notranslate"><span class="pre">npm</span> <span class="pre">run</span> <span class="pre">build</span></code>) always ask, as does any
+call the guardrails (see <code class="docutils literal notranslate"><span class="pre">gptme/hooks/guardrails.py</span></code>) would block. This reduces prompts and is
+not a sandbox: a recursive search such as <code class="docutils literal notranslate"><span class="pre">grep</span> <span class="pre">-r</span></code> can still print secrets
+stored in workspace files.</p>
 </section>
 </section>
 <section id="what-actually-keeps-you-safe">
@@ -929,6 +971,7 @@ for details.</p>
     <ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#how-much-to-approve">How much to approve</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#saved-approvals">Saved approvals</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#automatic-approvals-in-the-server">Automatic approvals in the server</a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-actually-keeps-you-safe">What actually keeps you safe</a><ul class="pst-show_toc_level nav section-nav flex-column">

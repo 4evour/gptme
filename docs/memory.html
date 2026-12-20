@@ -42,7 +42,8 @@
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
     <link rel="stylesheet" type="text/css" href="_static/styles/sphinx-book-theme.css?v=4418a689" />
     <link rel="stylesheet" type="text/css" href="_static/asciinema-player_3.12.1.css" />
-    <link rel="stylesheet" type="text/css" href="_static/custom.css?v=88ff1094" />
+    <link rel="stylesheet" type="text/css" href="_static/tokens.css?v=c7a7eccf" />
+    <link rel="stylesheet" type="text/css" href="_static/custom.css?v=4d08ded9" />
   
   <!-- So that users can add custom icons -->
   <!-- Pre-loaded scripts that we'll load fully later -->
@@ -56,8 +57,9 @@
     <script src="_static/scripts/sphinx-book-theme.js?v=fab101a9"></script>
     <script>DOCUMENTATION_OPTIONS.pagename = 'memory';</script>
     <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <script data-cf-beacon="{&quot;token&quot;: &quot;eda0bf4f83cc4d48817a028cdede9a51&quot;}" defer="defer" src="https://static.cloudflareinsights.com/beacon.min.js"></script>
     <link rel="canonical" href="https://gptme.org/docs/memory.html" />
-    <link rel="icon" href="_static/logo.png"/>
+    <link rel="icon" href="_static/icon.svg"/>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
     <link rel="next" title="Core Concepts" href="concepts.html" />
@@ -143,11 +145,27 @@
       
     
     
-    <img src="_static/logo.png" class="logo__image only-light" alt="gptme - Home"/>
-    <img src="_static/logo.png" class="logo__image only-dark pst-js-only" alt="gptme - Home"/>
+    <img src="_static/icon.svg" class="logo__image only-light" alt=""/>
+    <img src="_static/icon.svg" class="logo__image only-dark pst-js-only" alt=""/>
   
+  
+    <p class="title logo__title">gptme</p>
   
 </a></div>
+        <div class="sidebar-primary-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://gptme.org/" title="gptme.org" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-solid fa-house fa-lg" aria-hidden="true"></i><span class="visually-hidden">gptme.org</span></a>
+        </li>
+</ul></div>
         <div class="sidebar-primary-item">
 
 <button class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
@@ -218,6 +236,7 @@
 <li class="toctree-l2"><a class="reference internal" href="tools/feedback.html">Feedback</a></li>
 <li class="toctree-l2"><a class="reference internal" href="tools/tmux.html">Tmux</a></li>
 <li class="toctree-l2"><a class="reference internal" href="tools/subagent.html">Subagent</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tools/jobs.html">Jobs</a></li>
 <li class="toctree-l2"><a class="reference internal" href="tools/complete.html">Complete</a></li>
 <li class="toctree-l2"><a class="reference internal" href="tools/restart.html">Restart</a></li>
 <li class="toctree-l2"><a class="reference internal" href="tools/vent.html">Vent</a></li>
@@ -285,6 +304,7 @@
 <li class="toctree-l1"><a class="reference internal" href="plugins.html">Plugin System</a></li>
 <li class="toctree-l1"><a class="reference internal" href="custom_tool.html">Custom Tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="hooks.html">Hooks</a></li>
+<li class="toctree-l1"><a class="reference internal" href="guards.html">Command Guards</a></li>
 <li class="toctree-l1"><a class="reference internal" href="mcp.html">MCP</a></li>
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Developer Guide</span></p>
@@ -1185,7 +1205,16 @@ directory makes <code class="docutils literal notranslate"><span class="pre">sav
 <p><code class="docutils literal notranslate"><span class="pre">gptme-util</span> <span class="pre">memory</span> <span class="pre">recall</span></code> (and the Claude Code hook) search every
 layered root, so other harnesses see the entry on their next recall.
 gptme’s session-start workspace prompt also loads the indexes of every
-existing root, within a shared 64 KB budget. Claude Code’s native
+existing root, within a shared 64 KB budget. Set
+<code class="docutils literal notranslate"><span class="pre">GPTME_MEMORY_PROMPT_BUDGET</span></code> (bytes) to lower that cap for short, narrow
+sessions, or to <code class="docutils literal notranslate"><span class="pre">0</span></code> to skip the always-on view entirely; the value can only
+lower the cap, and roots, <code class="docutils literal notranslate"><span class="pre">save</span></code> and recall are unaffected. Policy-managed
+roots keep their required selection atomic: if that view exceeds the remaining
+session budget, the root is skipped with a warning rather than partially loaded.
+Later roots can still use the remaining budget. To load a smaller managed view,
+revise its selection in <code class="docutils literal notranslate"><span class="pre">.memory-index.json</span></code>; the session cap never rewrites
+that policy or its index. Unmanaged indexes may be truncated to fit.
+Claude Code’s native
 <code class="docutils literal notranslate"><span class="pre">MEMORY.md</span></code> auto-load reads only the Claude Code root, so pass
 <code class="docutils literal notranslate"><span class="pre">--scope</span> <span class="pre">cc</span></code> when the memory must appear in Claude Code without running
 recall.</p>

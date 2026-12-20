@@ -42,7 +42,8 @@
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8f2a1f02" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/sphinx-book-theme.css?v=4418a689" />
     <link rel="stylesheet" type="text/css" href="../_static/asciinema-player_3.12.1.css" />
-    <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=88ff1094" />
+    <link rel="stylesheet" type="text/css" href="../_static/tokens.css?v=c7a7eccf" />
+    <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=4d08ded9" />
   
   <!-- So that users can add custom icons -->
   <!-- Pre-loaded scripts that we'll load fully later -->
@@ -56,8 +57,9 @@
     <script src="../_static/scripts/sphinx-book-theme.js?v=fab101a9"></script>
     <script>DOCUMENTATION_OPTIONS.pagename = 'tools/watch';</script>
     <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <script data-cf-beacon="{&quot;token&quot;: &quot;eda0bf4f83cc4d48817a028cdede9a51&quot;}" defer="defer" src="https://static.cloudflareinsights.com/beacon.min.js"></script>
     <link rel="canonical" href="https://gptme.org/docs/tools/watch.html" />
-    <link rel="icon" href="../_static/logo.png"/>
+    <link rel="icon" href="../_static/icon.svg"/>
     <link rel="index" title="Index" href="../genindex.html" />
     <link rel="search" title="Search" href="../search.html" />
     <link rel="next" title="Progress" href="progress.html" />
@@ -143,11 +145,27 @@
       
     
     
-    <img src="../_static/logo.png" class="logo__image only-light" alt="gptme - Home"/>
-    <img src="../_static/logo.png" class="logo__image only-dark pst-js-only" alt="gptme - Home"/>
+    <img src="../_static/icon.svg" class="logo__image only-light" alt=""/>
+    <img src="../_static/icon.svg" class="logo__image only-dark pst-js-only" alt=""/>
   
+  
+    <p class="title logo__title">gptme</p>
   
 </a></div>
+        <div class="sidebar-primary-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://gptme.org/" title="gptme.org" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-solid fa-house fa-lg" aria-hidden="true"></i><span class="visually-hidden">gptme.org</span></a>
+        </li>
+</ul></div>
         <div class="sidebar-primary-item">
 
 <button class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
@@ -218,6 +236,7 @@
 <li class="toctree-l2"><a class="reference internal" href="feedback.html">Feedback</a></li>
 <li class="toctree-l2"><a class="reference internal" href="tmux.html">Tmux</a></li>
 <li class="toctree-l2"><a class="reference internal" href="subagent.html">Subagent</a></li>
+<li class="toctree-l2"><a class="reference internal" href="jobs.html">Jobs</a></li>
 <li class="toctree-l2"><a class="reference internal" href="complete.html">Complete</a></li>
 <li class="toctree-l2"><a class="reference internal" href="restart.html">Restart</a></li>
 <li class="toctree-l2"><a class="reference internal" href="vent.html">Vent</a></li>
@@ -285,6 +304,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../plugins.html">Plugin System</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../custom_tool.html">Custom Tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../hooks.html">Hooks</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../guards.html">Command Guards</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../mcp.html">MCP</a></li>
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Developer Guide</span></p>
@@ -623,8 +643,15 @@ until gh pr checks 42 --repo gptme/gptme --every 60s --timeout 30m
 </pre></div>
 </div>
 <p>Sources include <code class="docutils literal notranslate"><span class="pre">run</span></code>, <code class="docutils literal notranslate"><span class="pre">until</span></code>, <code class="docutils literal notranslate"><span class="pre">stream</span></code>, <code class="docutils literal notranslate"><span class="pre">timer</span></code> and <code class="docutils literal notranslate"><span class="pre">tmux</span></code>, with
-<code class="docutils literal notranslate"><span class="pre">list</span></code>, <code class="docutils literal notranslate"><span class="pre">cancel</span></code> and <code class="docutils literal notranslate"><span class="pre">wait</span></code> to manage them. The tool is opt-in
-(<code class="docutils literal notranslate"><span class="pre">disabled_by_default</span></code>); enable it with <code class="docutils literal notranslate"><span class="pre">-t</span> <span class="pre">+watch</span></code>.</p>
+<code class="docutils literal notranslate"><span class="pre">list</span></code>, <code class="docutils literal notranslate"><span class="pre">cancel</span></code> and <code class="docutils literal notranslate"><span class="pre">wait</span></code> to manage them.</p>
+<p>Interactive sessions (<code class="docutils literal notranslate"><span class="pre">gptme</span></code> and <code class="docutils literal notranslate"><span class="pre">gptme-tui</span></code>) load it by default when
+<code class="docutils literal notranslate"><span class="pre">shell</span></code> is loaded; disable it with <code class="docutils literal notranslate"><span class="pre">-t</span> <span class="pre">-watch</span></code>. Non-interactive runs, new
+server conversations and explicit tool lists only get it when asked for
+(<code class="docutils literal notranslate"><span class="pre">-t</span> <span class="pre">+watch</span></code>). A conversation saved with a tool list keeps that list on
+resume. When a <code class="docutils literal notranslate"><span class="pre">+tool</span></code> or <code class="docutils literal notranslate"><span class="pre">-tool</span></code> selection adds <code class="docutils literal notranslate"><span class="pre">watch</span></code> implicitly, the
+saved configuration records that provenance: non-interactive resumes omit it
+without changing the saved interactive tool list. Explicit <code class="docutils literal notranslate"><span class="pre">watch</span></code> selections
+(including older saved lists without provenance) are preserved on resume.</p>
 <p>Watch tool — arm event sources and get woken when they fire.</p>
 <p>Claude Code Monitor + ScheduleWakeup parity: arm a probe/timer/stream/tmux
 source, keep working, and receive one system message when it fires. Events
