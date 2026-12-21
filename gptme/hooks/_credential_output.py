@@ -304,11 +304,10 @@ def _bwrap_command_index(args: list[str], start: int = 0) -> int:
 
 
 def _wrapper_command_index(name: str, args: list[str], start: int = 0) -> int | None:
-    """Return the index into `args` of the first word after wrapper options.
+    """Index of the first word after a wrapper's options, scanning from `start`.
 
-    Scanning begins at `start`, clamped to the word-list bounds. None means the
-    options stop the wrapper from running a command; `_UNKNOWN_OPTION` means the
-    command cannot be located.
+    None means the options stop the wrapper from running a command;
+    `_UNKNOWN_OPTION` means the command cannot be located.
     """
     if name == "bwrap":
         return _bwrap_command_index(args, start)
