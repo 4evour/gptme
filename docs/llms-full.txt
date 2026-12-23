@@ -1239,9 +1239,9 @@ system prompt, a narrow tool set, and selective context:
 
     gptme --system short --tools shell,read,patch,save --context files "fix the failing test"
 
-Use ``--no-workspace`` to skip all project-specific context (prompt files and
-``context_cmd`` output) in one flag — tools and the core prompt are still
-included:
+Use ``--no-workspace`` to skip all project-specific context (prompt files,
+``context_cmd`` output, and the dirty-tree diff) in one flag — tools and the core
+prompt are still included:
 
 .. code-block:: bash
 
@@ -2844,8 +2844,8 @@ gptme --context cmd "summarize the current repo status"
 
 ### 4. Skip workspace context entirely with `--no-workspace`
 
-Use `--no-workspace` to skip all project-specific context (prompt files **and**
-`context_cmd` output) in a single flag. Tools and the core assistant prompt are
+Use `--no-workspace` to skip all project-specific context (prompt files,
+`context_cmd` output, and the dirty-tree diff) in a single flag. Tools and the core assistant prompt are
 still included — only the workspace layer is stripped:
 
 ```bash
@@ -3938,7 +3938,7 @@ Besides the configuration files, gptme supports several environment variables to
 
 .. rubric:: API Configuration
 
-- ``LLM_API_TIMEOUT`` - Set the timeout in seconds for LLM API requests (default: 600). Must be a valid numeric string (e.g., "600", "1800"). Useful for local LLMs that may take longer to respond.
+- ``LLM_API_TIMEOUT`` - Set the timeout in seconds for LLM API requests (default: 600). Must be a positive number of seconds (e.g., "600", "1800"); ``0``, negative values and ``nan`` are rejected at startup, and ``inf`` disables the timeout. Useful for local LLMs that may take longer to respond.
 - ``ANTHROPIC_BASE_URL`` - Override the Anthropic API host (shell or ``[env]`` in config). Does not prefix the model name. ``LLM_PROXY_URL`` wins when both are set, and prefixes ``anthropic/`` for generic proxies.
 - ``LLM_PROXY_URL`` - Send requests for supported providers through an LLM proxy. See :ref:`endpoint-overrides` for which providers honour it.
 - ``LLM_PROXY_API_KEY`` - API key for the proxy. When set, gptme sends it instead of the provider's own key (``OPENAI_API_KEY``, ``ANTHROPIC_API_KEY``, ...).
@@ -3998,8 +3998,9 @@ retain the default elapsed-time notices.
 time budget, for example ``90m``, ``2h`` or ``1h30m``. While budget remains, a
 ``complete`` call is answered with a pushback that states the remaining time and
 asks the agent to re-check its work against the original request, instead of
-ending the session. It is a harness policy, so it works with every provider and
-is separate from reasoning effort.
+ending the session. The instruction is recorded in the conversation log so later
+tool calls and resume still see it. It is a harness policy, so it works with
+every provider and is separate from reasoning effort.
 
 Pushback stops, and ``complete`` is accepted, when the budget is spent, when the
 agent calls ``complete`` again without running any other tool in between (it
@@ -6062,7 +6063,7 @@ behaviour silently:
 
 **How well populated is this?** Unevenly, and it is worth being explicit about:
 
-- ``default_tool_format`` is set to ``tool`` on 112 of the 137 models in the
+- ``default_tool_format`` is set to ``tool`` on 114 of the 141 models in the
   bundled registry. This is stamped **per provider**, not per model: every
   provider that talks the OpenAI-compatible function-calling API gets it
   (``openai``, ``openai-subscription``, ``gemini``, ``xai``, ``groq``,
@@ -6076,7 +6077,7 @@ behaviour silently:
   the same ``tool`` default applied at resolution time instead, including on
   dynamic-fetch fallbacks.
 
-- ``supports_parallel_tool_calls`` is set on 79 entries: Claude Haiku 5.5, the Claude Fable 5.x
+- ``supports_parallel_tool_calls`` is set on 83 entries: Claude Haiku 5.5, the Claude Fable 5.x
   and Opus/Sonnet 4.x/5.x families, the OpenRouter Claude Opus/Sonnet aliases,
   Kimi K3, the GPT-4.1/GPT-5/GPT-6
   families, verified Gemini models (and the OpenRouter Gemini 3.5 Flash alias;
@@ -7351,6 +7352,12 @@ ACP launches and continuations are rejected when an operator tool allowlist is
 active, because the ACP backend cannot enforce that boundary; use thread or
 subprocess mode instead. Default non-interactive tools (including ``complete``)
 are not an operator restriction and do not disable ACP.
+
+With ``use_acp=True``, gptme declines ACP permission requests on both the
+initial task and follow-ups. A background subagent has no interactive approver.
+The agent can still perform actions its own policy allows without asking.
+Choose a trusted executable and configure its permissions before launch.
+For interactive approval, use :doc:`the TUI <../tui>` with ``--acp``.
 
 Three ways to restrict tools:
 
@@ -11030,6 +11037,66 @@ to that UI's origin and enable the Compose ``--cors-origin`` command.
    as same-origin. Keep ``Host`` set to the hostname (and port, if it is not
    the default) that browsers use, or cookie-authenticated uploads from the UI
    are rejected as cross-origin.
+
+**Serving under a sub-path.** To host the UI at ``https://host.example/chat/``
+next to other things on the same host (dashboard at ``/``, shared wildcard
+certificate and auth), build the UI with its mount point and let the proxy strip
+the prefix:
+
+.. code-block:: bash
+
+    cd webui && VITE_BASE_PATH=/chat/ npm run build
+    GPTME_WEBUI_DIR=$PWD/dist gptme-server
+
+A ``/chat/`` build only works through the proxy: it requests its assets under
+``/chat/``, which the server itself does not serve, so opening
+``http://localhost:5700`` directly shows a blank page.
+
+The build prefixes its assets, icons and worklet with ``/chat/``, and the UI
+discovers its server at ``/chat/api/v2`` on the page's own origin, so no manual
+server setup is needed. The default build (no ``VITE_BASE_PATH``) is mounted at
+``/``, so ``chat.gptme.org``, the bundled server UI, Tauri and the extension are
+unchanged. A relative base cannot work here: a deep link such as
+``/chat/conversation/x`` would resolve ``./assets`` against the wrong directory.
+
+The server sets its auth cookie at ``Path=/api/`` and ``Path=/preview/``. A
+browser would not send those to ``/chat/api/`` or ``/chat/preview/``, so both
+examples rewrite each cookie path onto the mount point (the two scopes stay
+separate).
+
+Server text-to-speech and transcription authenticate with that cookie, and the
+server only accepts it from its own origin. So the proxy must pass ``Host``
+through with its port. Caddy does this by default; in nginx use ``$http_host``,
+because ``$host`` drops the port and these requests then fail with ``403`` on a
+non-default port such as ``:8443``.
+
+Caddy:
+
+.. code-block:: text
+
+    host.example {
+        redir /chat /chat/
+        handle_path /chat/* {
+            reverse_proxy 127.0.0.1:5700 {
+                header_down Set-Cookie "(.*)Path=/(api|preview)/" "${1}Path=/chat/${2}/"
+            }
+        }
+    }
+
+nginx (the trailing slashes on ``location`` and ``proxy_pass`` strip the prefix;
+keep the streaming settings from the example above):
+
+.. code-block:: nginx
+
+    location /chat/ {
+        proxy_pass http://127.0.0.1:5700/;
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cookie_path /api/ /chat/api/;
+        proxy_cookie_path /preview/ /chat/preview/;
+    }
 
 **Local-only access.** If you only want the server reachable from the host
 itself (for example, behind a VPN or an SSH tunnel), skip the proxy entirely and
@@ -16518,14 +16585,21 @@ code-loading or package-source key:
   ``CONNECTION`` or ``DB``, unless the last word says the value is something
   else. The whole value has to be ``name=value`` fields, separated either by
   ``;`` (``Server=db;Password=...``) or by spaces (``host=db password=...``),
-  with no newline, backtick or one of ``| & $ ( ) < >``. The string is shown if
-  its password may be code: quoted or in braces and looking like a path
-  (``password="./run.sh"``), or holding a character other than letters, digits
-  and ``. _ - + / = @ : ! % ^ * ~``. With ``;``, that last limit applies only to
-  a quoted or braced password; an unquoted one is shown if it contains
-  whitespace. Quotes in any other field can also leave the whole string visible,
-  password included, if they hold anything outside that set
-  (``Server="my db";Password=...``).
+  with no newline, backtick or one of ``| & $ ( ) < >``. A quoted or braced
+  password is shown if it may be code: if it holds a character other than
+  letters, digits and ``. _ - + / = @ : ! % ^ * ~ # , ? [ ]`` (spaces are allowed
+  inside quotes, ``,`` is not allowed inside braces). A single word is also
+  shown if it starts with ``-`` or looks like a path a shell would run: it
+  starts with ``./``, ``/`` or ``~/`` (``password="./run.sh"``), except an
+  absolute value holding ``+`` or ``=``, which is taken as base64.
+  ``password="abc/def"`` and ``password="secret.txt"`` are masked. A quoted
+  value with several words is shown if any word starts with ``-``, contains a
+  ``/`` or ends in a short file extension (``password="sh evil.sh"``); other
+  passphrases are masked (``password="sek rit"``). With ``;``, an unquoted
+  password is masked whatever characters it holds (``Password=p#ss,word``) and
+  shown if it contains whitespace. Quotes in any other field leave the whole
+  string visible, password included, if they hold anything outside that set
+  (``Server="it's";Password=...``); ``Server="my db";Password=...`` is masked.
 
 An argument that is a connection string as a whole is masked too, whatever its
 name, unless the name says the value is run or it is the operand of a code flag.
@@ -16577,7 +16651,8 @@ connection prompt.
 
 Only the ``.mcp.json`` in the directory named by the nearest matching Claude
 Code project record is read. A nested repository file cannot inherit a parent
-record's approval. Unapproved, disabled or unsupported project entries do not
+record's approval. The file must be a regular file of at most 1 MiB; anything else
+is ignored. Unapproved, disabled or unsupported project entries do not
 hide your same-named user servers. Names must be 1–64 plain ASCII letters,
 digits, dots, underscores or hyphens, starting with a letter or digit. Environment
 references in repository commands, URLs or headers are rejected rather than
@@ -21811,7 +21886,7 @@ Alternatives
 ============
 
 .. meta::
-   :description: Compare gptme with Claude Code, Codex, OpenCode, Pi, Goose, Cursor, OpenClaw, Hermes Agent, Grok Bot, and other AI coding and personal agents. Open source, self-hosted, model-agnostic, terminal-native.
+   :description: Compare gptme with Claude Code, Codex, Antigravity CLI, OpenCode, Pi, Goose, Cursor, OpenClaw, Hermes Agent, Grok Bot, and other AI coding and personal agents. Open source, self-hosted, model-agnostic, terminal-native.
    :keywords: Claude Code alternative, OpenCode alternative, Goose alternative, Pi coding agent, OpenClaw alternative, Hermes Agent alternative, Grok Bot alternative, open source coding agent, self-hosted AI agent, persistent AI agent, autonomous agent comparison, gptme vs Claude Code, gptme vs OpenClaw
 
 Looking for an open source Claude Code alternative, or a self-hosted personal
@@ -22420,6 +22495,28 @@ Differences to gptme:
 
 Released April 16th, 2025. (Not to be confused with OpenAI's earlier Codex model.)
 
+Antigravity CLI
+^^^^^^^^^^^^^^^
+
+`Antigravity CLI <https://antigravity.google/product/antigravity-cli>`_ (``agy``)
+is Google's interactive multi-agent coding terminal. It replaced Gemini CLI for
+individual users: since June 18, 2026, free and Google AI Pro/Ultra access goes
+through Antigravity CLI, and `Gemini CLI <https://github.com/google-gemini/gemini-cli>`_
+is maintained for Gemini Code Assist Standard/Enterprise customers.
+
+Key features:
+
+- Multi-agent coding sessions in the terminal
+- Built for Gemini 4 Argon and later models
+- Included with free and Google AI Pro/Ultra accounts
+
+Differences to gptme:
+
+- Antigravity CLI is built around Google's models; gptme is model-agnostic
+- gptme runs unattended as a persistent agent with a git-based workspace
+- They work together: Bob, gptme's reference agent, runs Antigravity sessions
+  against the same workspace as his gptme sessions
+
 Cline
 ^^^^^
 
@@ -22483,9 +22580,10 @@ Hermes Agent
 ^^^^^^^^^^^^
 
 `Hermes Agent <https://github.com/nousresearch/hermes-agent>`_ is Nous Research's
-open-source personal agent, released February 2026. It lives on your own server,
-keeps long-term memory, and writes reusable skills from completed work — the
-closest analogue to the gptme agent pattern that exists.
+open-source personal agent, first released in February 2026. Version 1.0
+(December 2026) presents it as an agent you can leave running. It keeps long-term
+memory and writes reusable skills from completed work — the closest analogue to
+the gptme agent pattern that exists.
 
 Key features:
 
@@ -22495,7 +22593,13 @@ Key features:
 - Works with any LLM provider, including local models via Ollama
 - Seven terminal backends (local, Docker, SSH, Modal, and more), plus 20+
   messaging platforms through its gateway
-- MIT licensed, single-command install
+- Since 1.0: starts in the background at login, ships a desktop app and web app,
+  and lets an agent on a remote or hosted machine run commands on your own
+  computer when you allow it
+- Imports settings, memories and skills from OpenClaw, Claude Code, Codex and
+  Cursor
+- MIT licensed, single-command install; optional Nous Portal subscription and
+  hosted Hermes Cloud machines
 
 Differences to gptme:
 
@@ -22507,8 +22611,9 @@ Differences to gptme:
 - gptme's :doc:`memory` is shared with other harnesses (Claude Code, Codex)
   rather than being specific to gptme
 - gptme works in both MCP directions and supports :doc:`ACP <acp>` as both agent and client
-- Hermes has vastly more adoption; gptme has a longer autonomous track record
-  through :doc:`Bob <agents>`
+- Hermes has vastly more adoption and a larger product surface; gptme is a small
+  core you extend with your own tools, and the agent's identity, lessons, tasks
+  and journal stay plain files in your own repository
 
 Grok Bot
 ^^^^^^^^
@@ -22738,7 +22843,7 @@ Code size
 ---------
 
 
-Profile: **monorepo** · 357,167 source lines · 530,464 test lines · generated 2026-12-22T12:34:13+00:00
+Profile: **monorepo** · 364,542 source lines · 549,577 test lines · generated 2026-12-23T10:36:04+00:00
 
 Counts exclude prose and configuration files.
 
@@ -22746,63 +22851,63 @@ Counts exclude prose and configuration files.
 
 | Lines | File | Group | Changes |
 |---:|---|---|---:|
-| 6,143 | `gptme/server/api_v2.py` | Server | 57 |
-| 5,925 | `gptme/tui/app.py` | Core | 68 |
-| 4,415 | `gptme/tools/shell.py` | Tools | 40 |
-| 4,075 | `gptme/server/session_step.py` | Server | 73 |
-| 3,729 | `gptme/logmanager/manager.py` | Core | 60 |
-| 3,696 | `gptme/llm/llm_openai.py` | LLM | 51 |
-| 3,331 | `webui/src/utils/api.ts` | Web UI | 31 |
-| 3,074 | `gptme/tools/subagent/api.py` | Tools | 38 |
-| 2,967 | `gptme/tools/computer.py` | Tools | 4 |
-| 2,793 | `gptme/cli/doctor.py` | Core | 17 |
+| 6,329 | `gptme/server/api_v2.py` | Server | 71 |
+| 5,962 | `gptme/tui/app.py` | Core | 69 |
+| 4,424 | `gptme/tools/shell.py` | Tools | 42 |
+| 4,141 | `gptme/server/session_step.py` | Server | 75 |
+| 3,758 | `gptme/logmanager/manager.py` | Core | 64 |
+| 3,696 | `gptme/llm/llm_openai.py` | LLM | 53 |
+| 3,340 | `webui/src/utils/api.ts` | Web UI | 31 |
+| 3,128 | `gptme/tools/subagent/api.py` | Tools | 40 |
+| 3,000 | `gptme/tools/computer.py` | Tools | 5 |
+| 2,800 | `gptme/cli/doctor.py` | Core | 18 |
 | 2,651 | `gptme/tools/shell_background.py` | Tools | 24 |
-| 2,638 | `gptme/acp/agent.py` | Core | 20 |
-| 2,385 | `gptme/tools/subagent/execution.py` | Tools | 34 |
-| 2,311 | `gptme/llm/llm_anthropic.py` | LLM | 36 |
-| 2,307 | `gptme/cli/util.py` | Core | 22 |
+| 2,638 | `gptme/acp/agent.py` | Core | 19 |
+| 2,402 | `gptme/tools/subagent/execution.py` | Tools | 36 |
+| 2,319 | `gptme/cli/util.py` | Core | 24 |
+| 2,309 | `gptme/llm/llm_anthropic.py` | LLM | 40 |
 
 # Over threshold
 
-- **≥ 1,500 lines** (45): `gptme/server/api_v2.py` (6,143), `gptme/tui/app.py` (5,925), `gptme/tools/shell.py` (4,415), `gptme/server/session_step.py` (4,075), `gptme/logmanager/manager.py` (3,729), `gptme/llm/llm_openai.py` (3,696), `webui/src/utils/api.ts` (3,331), `gptme/tools/subagent/api.py` (3,074), `gptme/tools/computer.py` (2,967), `gptme/cli/doctor.py` (2,793), `gptme/tools/shell_background.py` (2,651), `gptme/acp/agent.py` (2,638), `gptme/tools/subagent/execution.py` (2,385), `gptme/llm/llm_anthropic.py` (2,311), `gptme/cli/util.py` (2,307), `gptme/cli/cmd_computer.py` (2,192), `gptme/hooks/_credential_output.py` (1,999), `gptme/mcp/imports.py` (1,999), `gptme/server/api_v2_sessions.py` (1,999), `webui/src/hooks/useConversation.ts` (1,999), `gptme/chat.py` (1,998), `webui/src/components/ChatInput.tsx` (1,998), `gptme/codeblock.py` (1,997), `gptme/cli/main.py` (1,995), `webui/src/utils/smd.js` (1,979), `gptme/config/user.py` (1,977), `gptme/tools/mcp_adapter.py` (1,941), `gptme/util/gh.py` (1,907), `gptme/tools/base.py` (1,891), `gptme/tools/autocompact/resume.py` (1,860), `gptme/server/openapi_docs.py` (1,681), `tauri/src-tauri/src/lib.rs` (1,671), `gptme/hooks/workspace_agents.py` (1,643), `gptme/mcp/client.py` (1,636), `gptme/tools/browser.py` (1,606), `gptme/tools/_browser_playwright.py` (1,584), `gptme/tools/python.py` (1,558), `gptme/tools/subagent/batch.py` (1,552), `webui/src/components/ConversationContent.tsx` (1,548), `gptme/util/context.py` (1,543), `gptme/llm/__init__.py` (1,539), `gptme/eval/leaderboard.py` (1,531), `gptme/util/review.py` (1,514), `gptme/tools/__init__.py` (1,508), `gptme/tools/gh.py` (1,504)
-- **≥ 3,000 lines** (8): `gptme/server/api_v2.py` (6,143), `gptme/tui/app.py` (5,925), `gptme/tools/shell.py` (4,415), `gptme/server/session_step.py` (4,075), `gptme/logmanager/manager.py` (3,729), `gptme/llm/llm_openai.py` (3,696), `webui/src/utils/api.ts` (3,331), `gptme/tools/subagent/api.py` (3,074)
+- **≥ 1,500 lines** (45): `gptme/server/api_v2.py` (6,329), `gptme/tui/app.py` (5,962), `gptme/tools/shell.py` (4,424), `gptme/server/session_step.py` (4,141), `gptme/logmanager/manager.py` (3,758), `gptme/llm/llm_openai.py` (3,696), `webui/src/utils/api.ts` (3,340), `gptme/tools/subagent/api.py` (3,128), `gptme/tools/computer.py` (3,000), `gptme/cli/doctor.py` (2,800), `gptme/tools/shell_background.py` (2,651), `gptme/acp/agent.py` (2,638), `gptme/tools/subagent/execution.py` (2,402), `gptme/cli/util.py` (2,319), `gptme/llm/llm_anthropic.py` (2,309), `gptme/cli/cmd_computer.py` (2,192), `gptme/chat.py` (1,999), `gptme/cli/main.py` (1,999), `gptme/guards/_credential_output.py` (1,999), `webui/src/hooks/useConversation.ts` (1,999), `gptme/codeblock.py` (1,998), `gptme/config/user.py` (1,998), `gptme/server/api_v2_sessions.py` (1,998), `webui/src/components/ChatInput.tsx` (1,998), `gptme/mcp/imports.py` (1,996), `webui/src/utils/smd.js` (1,979), `gptme/tools/mcp_adapter.py` (1,941), `gptme/util/gh.py` (1,908), `gptme/tools/base.py` (1,891), `gptme/tools/autocompact/resume.py` (1,876), `webui/src/components/ConversationContent.tsx` (1,748), `gptme/server/openapi_docs.py` (1,687), `tauri/src-tauri/src/lib.rs` (1,671), `gptme/mcp/client.py` (1,645), `gptme/hooks/workspace_agents.py` (1,643), `gptme/tools/browser.py` (1,613), `gptme/tools/_browser_playwright.py` (1,584), `gptme/tools/python.py` (1,565), `gptme/tools/subagent/batch.py` (1,552), `gptme/util/context.py` (1,543), `gptme/llm/__init__.py` (1,539), `gptme/eval/leaderboard.py` (1,531), `gptme/tools/__init__.py` (1,518), `gptme/util/review.py` (1,514), `gptme/tools/gh.py` (1,504)
+- **≥ 3,000 lines** (9): `gptme/server/api_v2.py` (6,329), `gptme/tui/app.py` (5,962), `gptme/tools/shell.py` (4,424), `gptme/server/session_step.py` (4,141), `gptme/logmanager/manager.py` (3,758), `gptme/llm/llm_openai.py` (3,696), `webui/src/utils/api.ts` (3,340), `gptme/tools/subagent/api.py` (3,128), `gptme/tools/computer.py` (3,000)
 
 # Hotspots (size × churn)
 
 | Score | Lines | Changes | File |
 |---:|---:|---:|---|
-| 49217 | 5,925 | 68 | `gptme/tui/app.py` |
-| 46784 | 6,143 | 57 | `gptme/server/api_v2.py` |
-| 35054 | 4,075 | 73 | `gptme/server/session_step.py` |
-| 29124 | 3,729 | 60 | `gptme/logmanager/manager.py` |
-| 28270 | 4,415 | 40 | `gptme/tools/shell.py` |
-| 26652 | 3,696 | 51 | `gptme/llm/llm_openai.py` |
-| 19197 | 3,074 | 38 | `gptme/tools/subagent/api.py` |
-| 18843 | 3,331 | 31 | `webui/src/utils/api.ts` |
-| 14135 | 1,999 | 49 | `gptme/server/api_v2_sessions.py` |
-| 14110 | 2,385 | 34 | `gptme/tools/subagent/execution.py` |
-| 14057 | 2,311 | 36 | `gptme/llm/llm_anthropic.py` |
+| 53703 | 6,329 | 71 | `gptme/server/api_v2.py` |
+| 49882 | 5,962 | 69 | `gptme/tui/app.py` |
+| 36100 | 4,141 | 75 | `gptme/server/session_step.py` |
+| 30298 | 3,758 | 64 | `gptme/logmanager/manager.py` |
+| 29010 | 4,424 | 42 | `gptme/tools/shell.py` |
+| 27160 | 3,696 | 53 | `gptme/llm/llm_openai.py` |
+| 20029 | 3,128 | 40 | `gptme/tools/subagent/api.py` |
+| 18894 | 3,340 | 31 | `webui/src/utils/api.ts` |
+| 14785 | 2,309 | 40 | `gptme/llm/llm_anthropic.py` |
+| 14611 | 2,402 | 36 | `gptme/tools/subagent/execution.py` |
+| 14128 | 1,998 | 49 | `gptme/server/api_v2_sessions.py` |
 | 13255 | 2,651 | 24 | `gptme/tools/shell_background.py` |
-| 12636 | 1,998 | 39 | `gptme/chat.py` |
-| 12089 | 2,638 | 20 | `gptme/acp/agent.py` |
-| 11850 | 2,793 | 17 | `gptme/cli/doctor.py` |
+| 12643 | 1,999 | 39 | `gptme/chat.py` |
+| 12205 | 2,800 | 18 | `gptme/cli/doctor.py` |
+| 11826 | 1,999 | 34 | `gptme/cli/main.py` |
 
 # By group
 
 | Group | Source | Tests | Test ratio | Last commit |
 |---|---:|---:|---:|---|
-| Core | 132,464 | 11,660 | 8% | 2026-12-20 |
-| Tools | 65,886 | 0 | 0% | 2026-12-20 |
-| Web UI | 59,763 | 60,247 | 50% | 2026-12-20 |
-| Eval | 33,256 | 153 | 0% | 2026-12-19 |
-| Server | 29,034 | 0 | 0% | 2026-12-19 |
-| LLM | 17,823 | 0 | 0% | 2026-12-20 |
-| scripts | 11,298 | 0 | 0% | 2026-12-19 |
-| Desktop | 3,443 | 267 | 7% | 2026-12-19 |
-| site | 3,387 | 130 | 4% | 2026-12-19 |
-| docs | 725 | 0 | 0% | 2026-12-20 |
-| .github | 88 | 0 | 0% | 2026-12-20 |
-| Tests | 0 | 458,007 | 100% | 2026-12-20 |
+| Core | 135,373 | 11,724 | 8% | 2026-12-23 |
+| Tools | 65,683 | 0 | 0% | 2026-12-23 |
+| Web UI | 63,405 | 68,190 | 52% | 2026-12-23 |
+| Eval | 33,420 | 153 | 0% | 2026-12-23 |
+| Server | 29,757 | 0 | 0% | 2026-12-23 |
+| LLM | 17,946 | 0 | 0% | 2026-12-23 |
+| scripts | 11,265 | 0 | 0% | 2026-12-22 |
+| Desktop | 3,443 | 267 | 7% | 2026-12-21 |
+| site | 3,437 | 353 | 9% | 2026-12-22 |
+| docs | 725 | 0 | 0% | 2026-12-23 |
+| .github | 88 | 0 | 0% | 2026-12-23 |
+| Tests | 0 | 468,890 | 100% | 2026-12-23 |
 
 # Trend (weekly git samples)
 
@@ -22814,8 +22919,8 @@ Counts exclude prose and configuration files.
 | 2026-W48 | cfe82cf6ae | 306,540 | 426,801 | `gptme/tui/app.py` (5,874) |
 | 2026-W49 | dbfda63429 | 321,022 | 459,560 | `gptme/tui/app.py` (5,905) |
 | 2026-W50 | 4b1e64d9a7 | 338,676 | 499,392 | `gptme/tui/app.py` (5,925) |
-| 2026-W51 | 1bf7c44353 | 357,167 | 530,464 | `gptme/server/api_v2.py` (6,143) |
-| 2026-W52 | 1bf7c44353 | 357,167 | 530,464 | `gptme/server/api_v2.py` (6,143) |
+| 2026-W51 | dd394c6f9e | 358,657 | 534,699 | `gptme/server/api_v2.py` (6,142) |
+| 2026-W52 | 926020c017 | 364,542 | 549,577 | `gptme/server/api_v2.py` (6,329) |
 
 
    :parser: myst_parser.parsers.docutils_
