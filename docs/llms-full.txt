@@ -22843,7 +22843,7 @@ Code size
 ---------
 
 
-Profile: **monorepo** · 365,246 source lines · 550,852 test lines · generated 2027-01-01T13:32:18+00:00
+Profile: **monorepo** · 365,246 source lines · 550,852 test lines · generated 2027-01-02T12:03:53+00:00
 
 Counts exclude prose and configuration files.
 
@@ -22863,7 +22863,7 @@ Counts exclude prose and configuration files.
 | 2,800 | `gptme/cli/doctor.py` | Core | 15 |
 | 2,651 | `gptme/tools/shell_background.py` | Tools | 22 |
 | 2,638 | `gptme/acp/agent.py` | Core | 19 |
-| 2,402 | `gptme/tools/subagent/execution.py` | Tools | 33 |
+| 2,402 | `gptme/tools/subagent/execution.py` | Tools | 32 |
 | 2,319 | `gptme/cli/util.py` | Core | 23 |
 | 2,309 | `gptme/llm/llm_anthropic.py` | LLM | 37 |
 
@@ -22885,7 +22885,7 @@ Counts exclude prose and configuration files.
 | 19783 | 3,128 | 39 | `gptme/tools/subagent/api.py` |
 | 17674 | 3,340 | 27 | `webui/src/utils/api.ts` |
 | 14234 | 2,309 | 37 | `gptme/llm/llm_anthropic.py` |
-| 14006 | 2,402 | 33 | `gptme/tools/subagent/execution.py` |
+| 13798 | 2,402 | 32 | `gptme/tools/subagent/execution.py` |
 | 13403 | 1,998 | 44 | `gptme/server/api_v2_sessions.py` |
 | 12714 | 2,651 | 22 | `gptme/tools/shell_background.py` |
 | 11797 | 2,638 | 19 | `gptme/acp/agent.py` |
